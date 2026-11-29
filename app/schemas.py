@@ -6,14 +6,19 @@ class SkillGap(BaseModel):
     skill_name: str
     importance: str = Field(description="Must-Have or Nice-to-Have")
     why_it_matters: str = Field(description="How this skill is used in the target role")
-    learning_topic_and_resource: str = Field(description="Specific concept to learn and free resource name (e.g., Official Docs, freeCodeCamp, YouTube topic)")
+    easiest_learning_path: str = Field(description="Fastest 1-3 day hands-on way to learn this skill")
+    recommended_certification: str = Field(description="Best free/fast certificate name (e.g., Kaggle Learn, Forage Simulation, Google Cloud Skills Boost)")
+    direct_learning_url: str = Field(description="Direct valid URL to the platform/course (e.g., https://www.kaggle.com/learn/pandas or https://www.theforage.com)")
 
 class GapAnalysisResult(BaseModel):
     target_role: str
-    match_score: int = Field(description="0 to 100 score based on overlap between JD and user profile")
+    current_match_score: int = Field(description="0 to 100 realistic match score based strictly on current profile")
+    projected_match_score: int = Field(description="0 to 100 expected score after adding the recommended mini-projects and certifications")
     matching_skills: List[str]
     ats_keywords: List[str] = Field(description="Exact high-priority keywords from the JD")
     missing_skills: List[SkillGap]
+
+
 
 # 2. ATS-Tailored Resume Schema
 class ProjectEntry(BaseModel):
@@ -48,10 +53,12 @@ class TailoredResume(BaseModel):
 # 3. Upskilling Mini-Projects & Interview Prep Schema
 class RecommendedProject(BaseModel):
     title: str
+    estimated_time: str = Field(description="e.g., 4-6 Hours (1 Weekend)")
     problem_statement: str
     tech_stack: List[str]
-    core_features_to_build: List[str]
-    resume_bullet_preview: str = Field(description="How this project will look on their resume once built")
+    free_dataset_or_api: str = Field(description="Exact free dataset or public API to use so user can start immediately")
+    step_by_step_build_guide: List[str] = Field(description="4-5 chronological build steps from setup to GitHub deployment")
+    resume_bullet_preview: str = Field(description="ATS-ready bullet point to add to resume once built")
 
 class InterviewQuestion(BaseModel):
     category: str = Field(description="Technical, Project Deep-Dive, or Behavioral")

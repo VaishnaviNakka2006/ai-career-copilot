@@ -13,12 +13,10 @@ from app.schemas import (
 
 load_dotenv()
 
-# Initialize Gemini client (automatically picks up GEMINI_API_KEY from .env)
 client = genai.Client(http_options=types.HttpOptions(timeout=90000))
-MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash"]
+MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash"]
 
 
-# Internal helper schema for Call 1
 class StageOneOutput(BaseModel):
     gap_analysis: GapAnalysisResult
     tailored_resume: TailoredResume
@@ -40,13 +38,13 @@ def _call_with_fallback(prompt: str, schema: type[BaseModel], temperature: float
             return response.parsed
         except Exception as e:
             last_error = e
-            # Retry on next model if 503 (overloaded) or 429 (rate limit)
             err_str = str(e)
             if any(code in err_str for code in ["503", "504", "429", "UNAVAILABLE", "DEADLINE_EXCEEDED"]):
                 time.sleep(1)
                 continue
             raise e
     raise last_error
+
 
 def generate_career_kit(job_description: str, user_rough_profile: str) -> FullCareerKitResponse:
     # --- CALL 1: Gap Analysis + Zero-Hallucination ATS Resume ---
@@ -61,9 +59,18 @@ def generate_career_kit(job_description: str, user_rough_profile: str) -> FullCa
     {user_rough_profile}
 
     INSTRUCTIONS:
-    1. Gap Analysis: Extract must-have/nice-to-have skills and exact ATS keywords from the JD. Compare strictly against the user's profile to calculate a realistic match_score (0-100) and identify missing skills with specific learning topics/free resources.
-    2. Tailored Resume: Rewrite the user's rough projects and experience into high-impact ATS bullet points using strong action verbs and integrating matching JD keywords naturally.
-    3. STRICT ZERO-HALLUCINATION RULE: Do NOT invent fake metrics (like "improved speed by 40%"), fake tools, or fake projects that the user didn't mention. If metrics are missing, highlight qualitative engineering impact (e.g., "streamlining data retrieval", "eliminating manual processing"). Put missing skills ONLY in the missing_skills section, never in the resume.
+    1. Gap Analysis:
+       - Extract must-have/nice-to-have skills and exact ATS keywords from the JD.
+       - Calculate `current_match_score` (0-100) strictly based on existing profile overlap.
+       - Calculate `projected_match_score` (0-100, typically 88-96) assuming the candidate completes the missing skills and recommended projects.
+       - For each missing skill, provide:
+         * `easiest_learning_path`: Fastest 1-3 day hands-on way to master the core basics.
+         * `recommended_certification`: Best free, fast, credible micro-certificate (prioritize Kaggle Learn, Forage Job Simulations, freeCodeCamp, or Google Cloud Skills Boost).
+         * `direct_learning_url`: A clean, valid HTTPS URL to the official learning page (e.g., https://www.kaggle.com/learn, https://www.theforage.com, https://www.freecodecamp.org/learn, or official docs).
+    2. Tailored Resume:
+       - Map equivalent foundational concepts in the user's profile to exact JD terminology (e.g., 'data preprocessing' -> 'Exploratory Data Analysis (EDA) & Feature Engineering') to maximize honest ATS keyword match.
+       - Rewrite projects and experience into high-impact ATS bullet points starting with strong action verbs.
+    3. STRICT ZERO-HALLUCINATION RULE: Do NOT invent fake metrics, fake tools, or fake projects that the user didn't mention. Put missing skills ONLY in the missing_skills section, never in the resume.
     """
 
     stage_one_data: StageOneOutput = _call_with_fallback(
@@ -72,7 +79,7 @@ def generate_career_kit(job_description: str, user_rough_profile: str) -> FullCa
         temperature=0.2,
     )
 
-    # --- CALL 2: Upskilling Projects & Tailored Interview Coach ---
+    # --- CALL 2: Plug-and-Play Starter Projects & Tailored Interview Coach ---
     stage_two_prompt = f"""
     You are a Senior Hiring Manager preparing a candidate to crack interviews for this role.
 
@@ -87,11 +94,15 @@ def generate_career_kit(job_description: str, user_rough_profile: str) -> FullCa
     {stage_one_data.tailored_resume.model_dump()}
 
     INSTRUCTIONS:
-    1. Recommended Projects: Design 2 practical, weekend-buildable mini-projects that directly bridge the candidate's missing skills and align with the JD. Include exact tech stack, core features, and a ready-to-use resume bullet point for when they finish building it.
+    1. Recommended Projects: Design 2 plug-and-play, weekend-buildable mini-projects (4-6 hours each) that directly bridge the candidate's missing skills. For each project, include:
+       - `estimated_time` (e.g., "4-6 Hours (1 Weekend)")
+       - `free_dataset_or_api`: Exact free dataset (e.g., Kaggle dataset name) or public API to use immediately.
+       - `step_by_step_build_guide`: 4-5 chronological steps from environment setup to GitHub/cloud deployment.
+       - `resume_bullet_preview`: A ready-to-paste ATS resume bullet point once built.
     2. Interview Questions: Generate 8-10 high-probability interview questions covering:
-       - Technical concepts required by the JD (especially around their weak/gap areas)
+       - Technical concepts required by the JD (especially around their gap areas)
        - Deep-dive questions grilling the specific projects on their tailored resume
-       - Behavioral questions tailored to the role's responsibilities (with STAR method outlines).
+       - Behavioral questions tailored to the role (with STAR method outlines).
     """
 
     coaching_data: CareerCoachingPlan = _call_with_fallback(
